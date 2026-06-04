@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Miku Run! (Anime Dino Game)</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background-color: #1a1a2e;
+            font-family: monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            color: #fff;
+            overflow: hidden;
+        }
+        h1 {
+            margin-bottom: 10px;
+            color: #39ff14;
+            text-shadow: 0 0 10px rgba(57, 255, 20, 0.5);
+            font-size: 28px;
+        }
+        .main-container {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+            max-width: 100%;
+        }
+        .score-board { font-size: 20px; margin-bottom: 20px; letter-spacing: 1px; text-align: center; }
+        #gameCanvas {
+            background: linear-gradient(to bottom, #16213e, #0f3460);
+            border: 4px solid #39ff14;
+            box-shadow: 0 0 20px rgba(57, 255, 20, 0.3);
+            border-radius: 8px;
+        }
+        .leaderboard-side {
+            background: rgba(22, 33, 62, 0.8);
+            border: 2px solid #39eaee;
+            border-radius: 8px;
+            padding: 15px;
+            width: 220px;
+            min-height: 300px;
+            box-shadow: 0 0 15px rgba(57, 234, 238, 0.2);
+        }
+        .leaderboard-side h2 {
+            font-size: 16px;
+            color: #39eaee;
+            text-align: center;
+            margin-bottom: 15px;
+            border-bottom: 1px solid #39eaee;
+            padding-bottom: 5px;
+        }
+        .leaderboard-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+        .controls { margin-top: 15px; font-size: 14px; color: #888; }
+    </style>
+</head>
+<body>
+    <h1>MIKU DINO RUN</h1>
+    <div class="score-board">SCORE: <span id="score">0</span> | HI-SCORE: <span id="highScore">0</span></div>
+    
+    <div class="main-container">
+        <canvas id="gameCanvas" width="800" height="300"></canvas>
+        <div class="leaderboard-side">
+            <h2>GLOBAL TOP-5</h2>
+            <div id="globalList">Loading...</div>
+        </div>
+    </div>
+    
+    <div class="controls">PRESS SPACE OR CLICK TO JUMP</div>
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const highScoreEl = document.getElementById('highScore');
+        const globalListEl = document.getElementById('globalList');
+        
+        let score = 0;
+        let highScore = parseInt(localStorage.getItem('miku_highScore')) || 0;
+        highScoreEl.textContent = highScore;
+        let gameSpeed = 6;
+        let isGameOver = false;
+        let gameStarted = false;
+        let obstacles = [];
+        let frameCount = 0;
+        let playerName = localStorage.getItem('miku_playerName') || '';
+
+        const player = {
+            x: 60, y: 200, width: 40, height: 65,
+            gravity: 0.6, jumpForce: -13, velocityY: 0,
+            isGrounded: true, legSwing: 0
+        };
+
+        class Obstacle {
+            constructor() { this.x = canvas.width; this.y = 215; this.width = 30; this.height = 50; }
+            draw() {
+                ctx.fillStyle = '#ff0055';
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                ctx.strokeStyle = '#ff66aa';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(this.x, this.y, this.width, this.height);
+                ctx.fillStyle = '#1a1a2e';
+                ctx.beginPath();
+                ctx.arc(this.x + this.width/2, this.y + 15, 8, 0, Math.PI * 2);
+                ctx.arc(this.x + this.width/2, this.y + 35, 10, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            update() { this.x -= gameSpeed; }
+        }        function drawMiku(x, y) {
+            ctx.save();
+            let bobbing = 0;
+            if (player.isGrounded) {
+                bobbing = Math.sin(frameCount * 0.4) * 3;
+                player.legSwing = Math.sin(frameCount * 0.4);
+            }
+            ctx.fillStyle = '#39eaee'; 
+            ctx.fillRect(x - 12, y + 10 + bobbing, 10, 35);
+            ctx.fillRect(x + 22, y + 10 + bobbing, 10, 35);
+            ctx.fillStyle = '#b0b5b8';
+            ctx.fillRect(x + 4, y + 22 + bobbing, 12, 20);
+            ctx.fillStyle = '#39eaee';
+            ctx.fillRect(x + 9, y + 24 + bobbing, 2, 10);
+            ctx.fillStyle = '#22252a'; 
+            ctx.fillRect(x, y + 24 + bobbing, 4, 14);
+            ctx.fillRect(x + 16, y + 24 + bobbing, 4, 14);
+            ctx.fillStyle = '#22252a';
+            ctx.fillRect(x + 2, y + 42 + bobbing, 16, 8);
+            ctx.fillStyle = '#39eaee';
+            ctx.fillRect(x + 2, y + 49 + bobbing, 16, 2);
+            ctx.fillStyle = '#22252a'; 
+            if (player.isGrounded) {
+                ctx.fillRect(x + 3, y + 51 + (player.legSwing > 0 ? -2 : 2), 5, 14);
+                ctx.fillRect(x + 12, y + 51 + (player.legSwing < 0 ? -2 : 2), 5, 14);
+            } else {
+                ctx.fillRect(x + 3, y + 51, 5, 10);
+                ctx.fillRect(x + 12, y + 51, 5, 10);
+            }
+            ctx.fillStyle = '#ffdfd0'; 
+            ctx.fillRect(x + 2, y + 4 + bobbing, 16, 18);
+            ctx.fillStyle = '#39eaee';
+            ctx.fillRect(x + 12, y + 10 + bobbing, 3, 4);
+            ctx.fillStyle = '#39eaee';
+            ctx.fillRect(x + 1, y + bobbing, 18, 5); 
+            ctx.fillRect(x + 1, y + 4 + bobbing, 4, 10); 
+            ctx.fillStyle = '#ff0055';
+            ctx.fillRect(x - 2, y + 10 + bobbing, 4, 6);
+            ctx.fillRect(x + 18, y + 10 + bobbing, 4, 6);
+            ctx.restore();
+        }
+
+        function drawGround() {
+            ctx.beginPath();
+            ctx.moveTo(0, 265);
+            ctx.lineTo(canvas.width, 265);
+            ctx.strokeStyle = '#39ff14';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(57, 255, 20, 0.4)';
+            for (let i = 0; i < canvas.width; i += 50) {
+                let dotX = (i - (frameCount * gameSpeed)) % (canvas.width + 50);
+                if (dotX < -50) dotX += canvas.width + 50;
+                ctx.fillRect(dotX, 268, 15, 2);
+            }
+        }
+
+        async function fetchLeaderboard() {
+            try {
+                const res = await fetch('/api/leaderboard');
+                const data = await res.json();
+                globalListEl.innerHTML = '';
+                if(data && data.length > 0) {
+                    data.forEach((item, index) => {
+                        globalListEl.innerHTML += `<div class="leaderboard-item"><span>${index+1}. ${item.name}</span><strong>${item.score}</strong></div>`;
+                    });
+                } else {
+                    globalListEl.innerHTML = '<div style="color:#888;font-size:12px;">No scores yet!</div>';
+                }
+            } catch (e) {
+                globalListEl.innerHTML = 'Error loading TOP';
+            }
+        }
+
+        async function submitScore(name, score) {
+            try {
+                await fetch('/api/leaderboard', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, score })
+                });
+                fetchLeaderboard();
+            } catch (e) { console.log(e); }
+        }
+
+        function checkPlayerName() {
+            if (!playerName) {
+                playerName = prompt("Enter your nickname for Global Leaderboard:", "Player");
+                if (!playerName || playerName.trim() === "") playerName = "Anonymous";
+                localStorage.setItem('miku_playerName', playerName);
+            }
+        }
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        let musicInterval;
+        let noteIndex = 0;
+        const mikuNotes =;
+
+        function playMusic() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            if (musicInterval) clearInterval(musicInterval);
+            musicInterval = setInterval(() => {
+                if (isGameOver) return;
+                let osc = audioCtx.createOscillator();
+                let gainNode = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(mikuNotes[noteIndex % mikuNotes.length], audioCtx.currentTime);
+                gainNode.gain.setValueAtTime(0.008, audioCtx.currentTime); 
+                gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+                osc.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.15);
+                noteIndex++;
+            }, 180);
+        }
+
+        function playJumpSound() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            let now = audioCtx.currentTime;
+            let osc = audioCtx.createOscillator();
+            let gainNode = audioCtx.createGain();
+            osc.type = 'sine'; 
+            osc.frequency.setValueAtTime(250, now);
+            osc.frequency.exponentialRampToValueAtTime(600, now + 0.12);
+            gainNode.gain.setValueAtTime(0.06, now);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.12);
+        }
+
+        function playCrashSound() {
+            let now = audioCtx.currentTime;
+            let osc = audioCtx.createOscillator();
+            let gainNode = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(150, now);
+            osc.frequency.linearRampToValueAtTime(50, now + 0.15);
+            gainNode.gain.setValueAtTime(0.05, now);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.15);
+        }
+
+        function jump() {
+            if (!gameStarted) { 
+                checkPlayerName();
+                gameStarted = true; 
+                playMusic();
+                return; 
+            }
+            if (isGameOver) { resetGame(); return; }
+            if (player.isGrounded) { 
+                player.velocityY = player.jumpForce; 
+                player.isGrounded = false; 
+                playJumpSound();
+            }
+        }
+
+        window.addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); jump(); } });
+        canvas.addEventListener('click', jump);
+
+        function resetGame() {
+            score = 0; scoreEl.textContent = score; gameSpeed = 6; obstacles = []; isGameOver = false;
+            player.y = 200; player.velocityY = 0; player.isGrounded = true; frameCount = 0; noteIndex = 0;
+            playMusic();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (!gameStarted || isGameOver) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            frameCount++;
+            
+            if (frameCount % 5 === 0) {
+                score++; 
+                scoreEl.textContent = score;
+                if (score % 400 === 0) gameSpeed += 0.6;
+            }
+            
+            drawGround();
+            player.velocityY += player.gravity;
+            player.y += player.velocityY;
+            if (player.y >= 200) { player.y = 200; player.velocityY = 0; player.isGrounded = true; }
+            
+            drawMiku(player.x, player.y);
+            
+            if (frameCount % 110 === 0 || (frameCount % 160 === 0 && Math.random() > 0.6)) {
+                if (obstacles.length === 0 || (canvas.width - obstacles[obstacles.length - 1].x > 220)) {
+                    obstacles.push(new Obstacle());
+                }
+            }
+            
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].update();
+                obstacles[i].draw();
+                if (
+                    player.x < obstacles[i].x + obstacles[i].width - 4 &&
+                    player.x + player.width - 12 > obstacles[i].x &&
+                    player.y < obstacles[i].y + obstacles[i].height - 4 &&
+                    player.y + player.height > obstacles[i].y
+                ) {
+                    isGameOver = true;
+                    playCrashSound();
+                    
+                    if (score > highScore) {
+                        highScore = score;
+                        localStorage.setItem('miku_highScore', highScore);
+                        highScoreEl.textContent = highScore;
+                        submitScore(playerName, highScore);
+                    }
+                    
+                    ctx.fillStyle = 'rgba(15, 15, 30, 0.85)';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.fillStyle = '#ff0055';
+                    ctx.font = 'bold 32px monospace';
+                    ctx.fillText('GAME OVER', canvas.width/2 - 85, canvas.height/2 - 10);
+                    ctx.fillStyle = '#fff';
+                    ctx.font = '16px monospace';
+                    ctx.fillText('CLICK OR PRESS SPACE TO RESTART', canvas.width/2 - 145, canvas.height/2 + 25);
+                }
+                if (obstacles[i].x + obstacles[i].width < 0) { obstacles.splice(i, 1); }
+            }
+        }
+
+        animate();
+        fetchLeaderboard();
+
+        ctx.fillStyle = '#39eaee';
+        ctx.font = '20px monospace';
+        ctx.fillText('PRESS SPACE TO START GAME', canvas.width/2 - 140, canvas.height/2);
+    </script>
+</body>
+</html>
