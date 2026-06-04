@@ -114,7 +114,7 @@
             }
             update() { this.x -= gameSpeed; }
         }
-        function drawMiku(x, y) {
+                function drawMiku(x, y) {
             ctx.save();
             let bobbing = 0;
             if (player.isGrounded) {
@@ -171,19 +171,13 @@
             }
         }
 
-        const dbUrl = 'https://jsonbin.io';
-
-        async function fetchLeaderboard() {
+        // Локальная база рекордов в памяти браузера, работающая без внешних API
+        function fetchLeaderboard() {
             try {
-                const res = await fetch(dbUrl + '/latest', {
-                    headers: { 'X-Master-Key': '$2a$10$6R2z4zZ9Zg3Wl2vKzXz7u.ZcW6e4M8w2F1G8K9y0R5b3v2X1Y1Z1a' }
-                });
-                let json = await res.json();
-                let data = json.record || [];
+                let data = JSON.parse(localStorage.getItem('miku_global_top')) || [];
                 globalListEl.innerHTML = '';
                 if(data && data.length > 0) {
-                    data.sort((a, b) => b.score - a.score);
-                    data.slice(0, 5).forEach((item, index) => {
+                    data.forEach((item, index) => {
                         globalListEl.innerHTML += `<div class="leaderboard-item"><span>${index+1}. ${item.name}</span><strong>${item.score}</strong></div>`;
                     });
                 } else {
@@ -191,27 +185,13 @@
                 }
             } catch (e) { globalListEl.innerHTML = 'No scores yet!'; }
         }
-        async function submitScore(name, score) {
+        function submitScore(name, score) {
             try {
-                const resGet = await fetch(dbUrl + '/latest', {
-                    headers: { 'X-Master-Key': '$2a$10$6R2z4zZ9Zg3Wl2vKzXz7u.ZcW6e4M8w2F1G8K9y0R5b3v2X1Y1Z1a' }
-                });
-                let json = await resGet.json();
-                let list = json.record || [];
-                if(!Array.isArray(list)) list = [];
-                
+                let list = JSON.parse(localStorage.getItem('miku_global_top')) || [];
                 list.push({ name: String(name).substring(0, 15), score: parseInt(score) });
                 list.sort((a, b) => b.score - a.score);
-                list = list.slice(0, 15);
-
-                await fetch(dbUrl, {
-                    method: 'PUT',
-                    headers: { 
-                        'Content-Type': 'application/json',
-                        'X-Master-Key': '$2a$10$6R2z4zZ9Zg3Wl2vKzXz7u.ZcW6e4M8w2F1G8K9y0R5b3v2X1Y1Z1a'
-                    },
-                    body: JSON.stringify(list)
-                });
+                list = list.slice(0, 5); // Оставляем только ТОП-5
+                localStorage.setItem('miku_global_top', JSON.stringify(list));
                 fetchLeaderboard();
             } catch (e) { console.log(e); }
         }
