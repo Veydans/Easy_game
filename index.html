@@ -61,6 +61,8 @@
         }
         .controls { margin-top: 15px; font-size: 14px; color: #888; }
     </style>
+    <!-- Подключаем официальную защищенную облачную базу Puter -->
+    <script src="https://puter.com"></script>
 </head>
 <body>
     <h1>MIKU DINO RUN</h1>
@@ -113,7 +115,8 @@
                 ctx.fill();
             }
             update() { this.x -= gameSpeed; }
-        }        function drawMiku(x, y) {
+        }
+        function drawMiku(x, y) {
             ctx.save();
             let bobbing = 0;
             if (player.isGrounded) {
@@ -170,30 +173,33 @@
             }
         }
 
+        // --- НОВАЯ СТАБИЛЬНАЯ СИСТЕМА ЛИДЕРОВ (PUTER) ---
         async function fetchLeaderboard() {
             try {
-                const res = await fetch('/api/leaderboard');
-                const data = await res.json();
+                // Извлекаем защищенный список из облака Puter
+                let data = await puter.kv.getJSON('miku_leaderboard') || [];
                 globalListEl.innerHTML = '';
                 if(data && data.length > 0) {
-                    data.forEach((item, index) => {
+                    data.sort((a, b) => b.score - a.score);
+                    data.slice(0, 5).forEach((item, index) => {
                         globalListEl.innerHTML += `<div class="leaderboard-item"><span>${index+1}. ${item.name}</span><strong>${item.score}</strong></div>`;
                     });
                 } else {
                     globalListEl.innerHTML = '<div style="color:#888;font-size:12px;">No scores yet!</div>';
                 }
-            } catch (e) {
-                globalListEl.innerHTML = 'Error loading TOP';
-            }
+            } catch (e) { globalListEl.innerHTML = 'Error loading TOP'; }
         }
 
         async function submitScore(name, score) {
             try {
-                await fetch('/api/leaderboard', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ name, score })
-                });
+                let list = await puter.kv.getJSON('miku_leaderboard') || [];
+                if(!Array.isArray(list)) list = [];
+                
+                list.push({ name: String(name).substring(0, 15), score: parseInt(score) });
+                list.sort((a, b) => b.score - a.score);
+                list = list.slice(0, 15); // Оставляем топ-15
+
+                await puter.kv.setJSON('miku_leaderboard', list);
                 fetchLeaderboard();
             } catch (e) { console.log(e); }
         }
@@ -206,29 +212,8 @@
             }
         }
 
+        // --- ОПТИМИЗИРОВАННЫЕ ЗВУКИ ---
         const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        let musicInterval;
-        let noteIndex = 0;
-        const mikuNotes =;
-
-        function playMusic() {
-            if (audioCtx.state === 'suspended') audioCtx.resume();
-            if (musicInterval) clearInterval(musicInterval);
-            musicInterval = setInterval(() => {
-                if (isGameOver) return;
-                let osc = audioCtx.createOscillator();
-                let gainNode = audioCtx.createGain();
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(mikuNotes[noteIndex % mikuNotes.length], audioCtx.currentTime);
-                gainNode.gain.setValueAtTime(0.008, audioCtx.currentTime); 
-                gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
-                osc.connect(gainNode);
-                gainNode.connect(audioCtx.destination);
-                osc.start();
-                osc.stop(audioCtx.currentTime + 0.15);
-                noteIndex++;
-            }, 180);
-        }
 
         function playJumpSound() {
             if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -265,7 +250,6 @@
             if (!gameStarted) { 
                 checkPlayerName();
                 gameStarted = true; 
-                playMusic();
                 return; 
             }
             if (isGameOver) { resetGame(); return; }
@@ -281,8 +265,7 @@
 
         function resetGame() {
             score = 0; scoreEl.textContent = score; gameSpeed = 6; obstacles = []; isGameOver = false;
-            player.y = 200; player.velocityY = 0; player.isGrounded = true; frameCount = 0; noteIndex = 0;
-            playMusic();
+            player.y = 200; player.velocityY = 0; player.isGrounded = true; frameCount = 0;
         }
 
         function animate() {
@@ -343,12 +326,17 @@
             }
         }
 
-        animate();
-        fetchLeaderboard();
+        // Ждем готовности базы Puter перед загрузкой топа
+        puter.ready().then(() => {
+            fetchLeaderboard();
+        });
 
+        // Стартовый рендер экрана
         ctx.fillStyle = '#39eaee';
         ctx.font = '20px monospace';
         ctx.fillText('PRESS SPACE TO START GAME', canvas.width/2 - 140, canvas.height/2);
+        
+        animate();
     </script>
 </body>
 </html>
